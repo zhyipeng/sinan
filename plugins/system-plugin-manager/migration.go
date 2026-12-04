@@ -62,6 +62,21 @@ func flatHostComponent(contents kernel.PackageContents, plugin kernel.PluginInfo
 	return true
 }
 
+// rootProvider is implemented by the real kernel manager; test fakes need not.
+type rootProvider interface{ Root() string }
+
+func migrationWorkDir(backend MigrationBackend) (string, error) {
+	rooted, ok := backend.(rootProvider)
+	if !ok || rooted.Root() == "" {
+		return "", errors.New("无法准备插件中心迁移")
+	}
+	base := filepath.Join(rooted.Root(), ".sinan-state", "tmp")
+	if err := os.MkdirAll(base, 0o700); err != nil {
+		return "", errors.New("无法准备插件中心迁移")
+	}
+	return os.MkdirTemp(base, "plugin-center-")
+}
+
 // Migrate upgrades only known bundled bytes. It leaves settings, private data,
 // caches and usage records intact, including those of the retired store.
 func Migrate(backend MigrationBackend) error {
@@ -79,6 +94,11 @@ func Migrate(backend MigrationBackend) error {
 		return nil
 	}
 	work, err := os.MkdirTemp("", "sinan-plugin-center-")
+	if err != nil {
+		// A confined host may not be able to write the default temp directory;
+		// fall back to host-owned scratch under the writable plugin root.
+		work, err = migrationWorkDir(backend)
+	}
 	if err != nil {
 		return errors.New("无法准备插件中心迁移")
 	}

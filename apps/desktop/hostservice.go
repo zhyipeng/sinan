@@ -216,7 +216,7 @@ func (h *HostService) SavePluginSettings(pluginID string, revision uint64, value
 func (h *HostService) ClearHistory() error { h.cancelSearch(); return h.manager.ClearUsage() }
 
 func (h *HostService) PreviewPackage(directory string) (kernel.PackagePreview, error) {
-	source, cleanup, err := localPackageSource(directory)
+	source, cleanup, err := h.localPackageSource(directory)
 	if err != nil {
 		return kernel.PackagePreview{}, err
 	}
@@ -226,7 +226,7 @@ func (h *HostService) PreviewPackage(directory string) (kernel.PackagePreview, e
 func (h *HostService) ApplyPackage(directory string, trustNative bool, fingerprint, installedFingerprint string) (kernel.PluginInfo, error) {
 	h.cancelSearch()
 	defer h.cancelSearch()
-	source, cleanup, err := localPackageSource(directory)
+	source, cleanup, err := h.localPackageSource(directory)
 	if err != nil {
 		return kernel.PluginInfo{}, err
 	}
@@ -508,11 +508,11 @@ func (h *HostService) OpenPluginCommandWithInput(ctx context.Context, pluginID, 
 }
 
 // Directory installs retain their existing behavior; ZIPs are staged per operation.
-func localPackageSource(source string) (string, func(), error) {
+func (h *HostService) localPackageSource(source string) (string, func(), error) {
 	if info, err := os.Stat(source); err == nil && info.IsDir() {
 		return source, func() {}, nil
 	}
-	return distribution.StageLocal(source)
+	return distribution.StageLocalIn(source, h.scratchDir())
 }
 
 func (h *HostService) LLMSettings() (llm.Snapshot, error) { return h.manager.LLMSettings() }

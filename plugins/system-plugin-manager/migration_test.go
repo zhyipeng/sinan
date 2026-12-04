@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"sinan/internal/kernel"
@@ -210,5 +211,53 @@ func TestMigrationKeepsStoreWhenCenterUpgradeFails(t *testing.T) {
 	}
 	if err := Migrate(manager); err != nil {
 		t.Fatal("retry failed", err)
+	}
+}
+
+type rootBackend struct {
+	MigrationBackend
+	root string
+}
+
+func (r rootBackend) Root() string { return r.root }
+
+func TestMigrationWorkDirUsesPluginRoot(t *testing.T) {
+	root := t.TempDir()
+	work, err := migrationWorkDir(rootBackend{root: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(work)
+	base := filepath.Join(root, ".sinan-state", "tmp")
+	rel, err := filepath.Rel(base, work)
+	if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+		t.Fatalf("migration work dir %q not under %q", work, base)
+	}
+}
+
+func TestMigrationWorkDirNeedsPluginRoot(t *testing.T) {
+	if _, err := migrationWorkDir(struct{ MigrationBackend }{}); err == nil {
+		t.Fatal("backend without plugin root accepted")
+	}
+}
+
+// A confined dev instance may be unable to write the system temp directory
+// while the plugin root stays writable; migration must still complete there.
+func TestMigrationFallsBackWhenSystemTempUnavailable(t *testing.T) {
+	manager, _ := fixtureManager(t, "system-plugin-manager", "system-plugin-store")
+	blocked := filepath.Join(t.TempDir(), "blocked")
+	if err := os.WriteFile(blocked, []byte("not a directory"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	unavailable := filepath.Join(blocked, "tmp")
+	for _, key := range []string{"TMP", "TEMP", "TMPDIR"} {
+		t.Setenv(key, unavailable)
+	}
+	if err := Migrate(manager); err != nil {
+		t.Fatal(err)
+	}
+	plugins := manager.Snapshot().Plugins
+	if len(plugins) != 1 || plugins[0].ID != "system.plugin-manager" || plugins[0].Version != "0.9.3" {
+		t.Fatalf("migration did not merge the bundled center: %+v", plugins)
 	}
 }

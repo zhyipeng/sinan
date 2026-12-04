@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/iotest"
 )
@@ -190,5 +191,35 @@ func TestLocalStageRejectsUnsafeAndOversizeArchives(t *testing.T) {
 	}
 	if _, _, err = StageLocal(source); err == nil {
 		t.Fatal("oversized local archive accepted")
+	}
+}
+
+func TestLocalStageUsesWritableBaseAndFallsBack(t *testing.T) {
+	source := filepath.Join(t.TempDir(), "plugin.zip")
+	if err := os.WriteFile(source, archive(t, []string{"manifest.json"}, false), 0600); err != nil {
+		t.Fatal(err)
+	}
+	base := t.TempDir()
+	dir, cleanup, err := StageLocalIn(source, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	if rel, relErr := filepath.Rel(base, filepath.Dir(dir)); relErr != nil || rel == "." || strings.HasPrefix(rel, "..") {
+		t.Fatalf("staged directory %q not under base %q", dir, base)
+	}
+	cleanup()
+
+	blocked := filepath.Join(t.TempDir(), "blocked")
+	if err := os.WriteFile(blocked, []byte("not a directory"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	dir, cleanup, err = StageLocalIn(source, filepath.Join(blocked, "scratch"))
+	if err != nil {
+		t.Fatalf("system temp fallback failed: %v", err)
+	}
+	defer cleanup()
+	if _, err = os.Stat(filepath.Join(dir, "manifest.json")); err != nil {
+		t.Fatal("fallback staging missing manifest")
 	}
 }

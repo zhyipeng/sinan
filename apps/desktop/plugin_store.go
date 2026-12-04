@@ -25,14 +25,44 @@ func (h *HostService) pluginStore() (*catalog.Service, error) {
 	h.storeMu.Lock()
 	defer h.storeMu.Unlock()
 	if h.store == nil {
-		root, err := os.UserCacheDir()
-		if err != nil {
+		cacheDir := ""
+		if root, err := os.UserCacheDir(); err == nil && root != "" {
+			cacheDir = filepath.Join(root, "Sinan", "plugin-store")
+		}
+		// A confined dev instance may be unable to write %LOCALAPPDATA%. Fall
+		// back to host-owned scratch under the writable plugin root instead of
+		// failing every store download.
+		cacheDir = writableScratchDir(cacheDir, filepath.Join(h.manager.Root(), ".sinan-state", "plugin-store"))
+		if cacheDir == "" {
 			return nil, errors.New("无法确定商店缓存目录")
 		}
-		h.store = catalog.NewService(h.manager, filepath.Join(root, "Sinan", "plugin-store"))
+		h.store = catalog.NewService(h.manager, cacheDir)
 	}
 	h.store.SetMirrorConfig(h.storeMirrorConfig())
 	return h.store, nil
+}
+
+// scratchDir returns a writable host-owned scratch directory (workspace-based
+// plugin state), for confined instances that cannot write %TEMP%.
+func (h *HostService) scratchDir() string {
+	return writableScratchDir(filepath.Join(h.manager.Root(), ".sinan-state", "tmp"))
+}
+
+// writableScratchDir returns the first candidate directory that exists (or can
+// be created) and accepts a temporary entry, or "" when none can be written.
+func writableScratchDir(candidates ...string) string {
+	for _, dir := range candidates {
+		if dir == "" || os.MkdirAll(dir, 0o700) != nil {
+			continue
+		}
+		probe, err := os.MkdirTemp(dir, "probe-")
+		if err != nil {
+			continue
+		}
+		_ = os.RemoveAll(probe)
+		return dir
+	}
+	return ""
 }
 func (h *HostService) StoreCatalog(ctx context.Context, refresh bool) (catalog.View, error) {
 	service, err := h.pluginStore()

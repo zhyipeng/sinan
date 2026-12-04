@@ -204,6 +204,13 @@ func (p *downloadProgress) Write(data []byte) (int, error) {
 // StageLocal snapshots a local ZIP before extracting it with the same limits as store assets.
 // Callers must clean up after both preview and apply; no source files are modified.
 func StageLocal(source string) (directory string, cleanup func(), err error) {
+	return StageLocalIn(source, "")
+}
+
+// StageLocalIn stages a local ZIP under base when it is writable, otherwise
+// falls back to the system temp directory. A confined host passes a writable
+// workspace-based base so local installs still work.
+func StageLocalIn(source, base string) (directory string, cleanup func(), err error) {
 	if !filepath.IsAbs(source) || !strings.EqualFold(filepath.Ext(source), ".zip") {
 		return "", nil, errors.New("请选择 ZIP 插件包的绝对路径")
 	}
@@ -216,7 +223,10 @@ func StageLocal(source string) (directory string, cleanup func(), err error) {
 		return "", nil, errors.New("无法读取 ZIP 插件包")
 	}
 	defer file.Close()
-	work, err := os.MkdirTemp("", "sinan-local-package-")
+	work, err := os.MkdirTemp(base, "sinan-local-package-")
+	if err != nil {
+		work, err = os.MkdirTemp("", "sinan-local-package-")
+	}
 	if err != nil {
 		return "", nil, errors.New("无法创建插件暂存目录")
 	}

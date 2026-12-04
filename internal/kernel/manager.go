@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -96,9 +97,13 @@ type Manager struct {
 	startupDiagnostics []string
 }
 
+// Root returns the resolved absolute plugin install directory. Callers use it
+// only to place host-owned scratch data where the process can actually write.
+func (m *Manager) Root() string { return m.root }
+
 func New(root string) (*Manager, error) {
 	if err := os.MkdirAll(root, 0700); err != nil {
-		return nil, errors.New("无法创建插件目录")
+		return nil, fmt.Errorf("无法创建插件目录 %q：%w", root, err)
 	}
 	abs, err := filepath.Abs(root)
 	if err != nil {
