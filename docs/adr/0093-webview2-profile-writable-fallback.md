@@ -1,6 +1,6 @@
 # ADR 0093：隔离 WebView2 用户数据目录的可写回退
 
-- 状态：已实现；受限终端实机复验待完成
+- 状态：已被 [ADR 0094](0094-shared-webview2-browser-process.md) 取代（每视图独立目录改为共享目录）；可写回退策略仍适用于共享 UserDataFolder
 - 日期：2026-12-05
 - 关联：[ADR 0092](0092-plugin-center-writable-scratch-fallback.md)、[ADR 0055](0055-webview2-isolated-plugin-content.md)、[ADR 0083](0083-webview2-warm-controller.md)
 

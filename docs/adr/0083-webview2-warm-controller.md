@@ -1,6 +1,6 @@
 # ADR 0083：Windows 插件 UI 预热控制器
 
-- 状态：已实现，Windows 实机和耗时验证待完成
+- 状态：已实现；首屏/快捷键预算后续见 ADR 0091，Windows 实机耗时验证仍待完成
 - 日期：2026-11-18
 - 关联：[ADR 0055](0055-webview2-isolated-plugin-content.md)
 
@@ -23,3 +23,9 @@ Windows 页面准备上限保留 20 秒，macOS/Linux 恢复 3 秒。协议、SD
 macOS arm64 标准无界面回归通过。Windows amd64/arm64 桌面交叉构建（默认和替代加载器）、桌面及 UI 宿主测试程序交叉编译和静态检查通过。新增无界面用例覆盖预热控制器的窗口匹配、一次性交付、失败/关闭排除及迟到回调，已被现有 Windows CI 测试筛选覆盖，本轮未在 Windows 执行。Linux arm64 在无显示服务器的 GTK3 容器中通过定向竞态回归、静态检查和桌面构建。
 
 Windows 冷启动、预热命中后的就绪耗时、控件层叠、焦点、输入法、隐藏启动、拆出和多 DPI 行为仍待实机验证。
+
+## 后续
+
+首屏白闪、渲染预热与快捷键打开预算由 [ADR 0091](0091-windows-embedded-first-paint-and-shortcut-budget.md) 补充：预热槽接管前预加载空白文档以提前拉起 renderer、控制器设置主题背景色、监控仅在尺寸/DPI 变化时重排、快捷键打开复用同一冷启动预算。隔离、撤销与每会话独立 Profile 的边界不变。
+
+随后 [ADR 0094](0094-shared-webview2-browser-process.md) 将每视图独立 Environment 调整为共享浏览器进程；预热槽与接管语义不变，但预热补位只创建控制器，不再启动新的浏览器进程。

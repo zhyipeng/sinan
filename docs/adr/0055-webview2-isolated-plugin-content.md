@@ -1,6 +1,6 @@
 # ADR 0055：Windows 同窗口隔离 WebView2 插件内容
 
-- 状态：代码已实现；交叉编译及无界面测试已通过，Windows 实机验收待完成
+- 状态：代码已实现；交叉编译及无界面测试已通过，Windows 实机验收待完成。每视图独立 Environment 的决策已由 [ADR 0094](0094-shared-webview2-browser-process.md) 调整为共享浏览器进程 + 每视图 InPrivate Profile
 - 日期：2026-11-14
 - 关联：[ADR 0053](0053-shared-native-ui-boundary.md)、[ADR 0054](0054-gtk-isolated-plugin-content.md)
 
@@ -35,3 +35,7 @@ Windows 已具备应用检索、主题与屏幕适配，HTML 插件 UI 仍报告
 未创建真实 Windows 窗口或运行 WebView2，因此尚未验证控件层叠、焦点、输入法、拆出、运行时策略实际效果、多显示器缩放及原生崩溃恢复。交叉编译和模拟消息测试不等于这些能力的实机验收。现有远端三平台 CI 尚未在本轮触发。安装器、签名、内置插件发行安装和完整 Windows 测试夹具迁移仍待完成。
 
 独立 Profile、引擎限制及独立渲染进程用于缩小页面能力及隔离故障；不声称具备操作系统安全沙箱、浏览器后台完全无网络或 CPU/内存硬配额。
+
+## 后续（ADR 0094）
+
+为消除每视图独立 UserDataFolder 带来的浏览器进程冷启动，[ADR 0094](0094-shared-webview2-browser-process.md) 将独立 Environment 调整为每应用实例共享一个 Environment 与浏览器进程，每视图仍使用唯一 InPrivate Profile。独立 Profile、渲染进程与页面能力限制保留；浏览器进程故障不再按视图隔离。

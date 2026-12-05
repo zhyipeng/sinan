@@ -73,11 +73,13 @@ Linux UI 要求 WebKitGTK 引擎版本至少 2.40，使用独立 ephemeral Conte
 
 ## Windows WebView2 隔离内容承载
 
-Windows amd64/arm64 默认构建现创建独立 Environment、每视图独立配置目录（优先 `%LOCALAPPDATA%\Sinan\webview2`，其次插件根目录下的 `.sinan-state/webview2`，最后回退系统临时目录）和 InPrivate Profile，要求已安装 WebView2 Runtime（目标版本 119+）。不满足必要接口或策略即关闭，不能回退到可信 Wails 页面。替代 `native_webview2loader` 标签及其他架构暂不支持此承载。
+Windows amd64/arm64 默认构建现创建每应用实例共享的 WebView2 Environment 与浏览器进程，每个视图使用唯一 InPrivate Profile；共享 UserDataFolder 优先用户缓存 `Sinan/webview2-<实例摘要>`，不可写时回退插件根目录下的 `.sinan-state/webview2`，再回退系统临时目录。要求已安装 WebView2 Runtime（目标版本 119+）。不满足必要接口或策略即关闭，不能回退到可信 Wails 页面。替代 `native_webview2loader` 标签及其他架构暂不支持此承载。详见 [ADR 0094](adr/0094-shared-webview2-browser-process.md)。
 
 每次视图使用独立虚拟 HTTPS 源，资源直接来自会话快照；不启动 HTTP 服务或映射磁盘目录。SDK 窄桥由引擎顶层消息的精确来源校验，资源、调用和撤销继续经过共有 Go 边界。保留可信页头、主题、原生快捷键和拆出流程；原生视图按 Windows DPI 布局。临时配置目录关闭后尽力清理，不能把 InPrivate 等同于内存存储或操作系统沙箱。详见 [ADR 0055](adr/0055-webview2-isolated-plugin-content.md)。
 
-Windows 主窗口运行时就绪后后台预热一个隐藏的空控制器。一旦被打开请求接管，该控制器及其独立数据目录随插件会话销毁；没有可接管控制器时按需创建。窗口层叠使用宿主显式创建的子 HWND。Windows 页面准备预算为 20 秒，macOS/Linux 恢复 3 秒。macOS arm64 标准无界面回归及 Linux arm64 GTK3 目标测试与构建通过，Windows amd64/arm64 桌面交叉构建、测试程序交叉编译及静态检查通过。Windows 实际加载耗时、可见性、焦点、输入法、DPI、截图隐藏启动及拆出待实机验证。详见 [ADR 0083](adr/0083-webview2-warm-controller.md)。
+Windows 主窗口运行时就绪后后台预热一个隐藏的空控制器。一旦被打开请求接管，该控制器随插件会话销毁；共享 UserDataFolder 与浏览器进程保留。没有可接管控制器时按需创建。窗口层叠使用宿主显式创建的子 HWND。Windows 页面准备预算为 20 秒，macOS/Linux 恢复 3 秒。macOS arm64 标准无界面回归及 Linux arm64 GTK3 目标测试与构建通过，Windows amd64/arm64 桌面交叉构建、测试程序交叉编译及静态检查通过。Windows 实际加载耗时、可见性、焦点、输入法、DPI、截图隐藏启动及拆出待实机验证。详见 [ADR 0083](adr/0083-webview2-warm-controller.md)。
+
+首屏白闪与快捷键打开预算在后续修复：预热控制器接管前用空白文档预加载 renderer，控制器通过 `ICoreWebView2Controller2` 设置主题背景色，监控仅在尺寸/DPI 变化时重排；全局快捷键打开复用与搜索打开相同的冷启动预算（Windows 20 秒），不再固定 4 秒。本机 Windows amd64 通过构建、静态检查与目标包测试；真实首屏耗时、白闪、热键打开、拖拽与多 DPI 命中仍待实机验收。详见 [ADR 0091](adr/0091-windows-embedded-first-paint-and-shortcut-budget.md)。
 
 插件中心的临时/缓存目录增加了可写回退：商店缓存、插件中心迁移工作目录与本地 ZIP 暂存优先使用系统位置，不可写时回退到插件根目录下的 `.sinan-state`。正常环境行为不变，仅在受限终端（只能写工作区）时生效，用于解决开发实例的“无法创建下载目录/无法准备插件中心迁移”。三平台共用同一策略，Windows amd64 已通过构建、静态检查与定向无界面回归；真实受限终端中的开发实例、商店下载与本地 ZIP 安装仍待实机复验。详见 [ADR 0092](adr/0092-plugin-center-writable-scratch-fallback.md)。
 

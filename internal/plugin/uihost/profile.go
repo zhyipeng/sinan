@@ -2,18 +2,18 @@ package uihost
 
 import "sync/atomic"
 
-// webviewProfileBase is an optional host-provided writable directory for
-// per-view WebView2 user data. It is used only when the user cache directory
-// cannot accept a new profile (for example a confined dev instance). Platforms
-// without the embedded Windows WebView2 ignore it.
-var webviewProfileBase atomic.Value
+// webviewProfileRoot is the host-provided directory for the shared WebView2
+// environment. It is used only when that directory can accept new entries;
+// otherwise the platform falls back to the user cache and the temp directory.
+// Platforms without the embedded Windows WebView2 ignore it.
+var webviewProfileRoot atomic.Value
 
-// SetWebviewProfileBase records the fallback base for isolated WebView2 user
-// data. Call it before embedded views are created; later calls affect only
-// views created afterwards.
-func SetWebviewProfileBase(dir string) { webviewProfileBase.Store(dir) }
+// SetWebviewProfileRoot records the host-owned directory for the shared
+// WebView2 browser profile. Call it before embedded views are created; later
+// calls affect only environments created afterwards.
+func SetWebviewProfileRoot(dir string) { webviewProfileRoot.Store(dir) }
 
-func webviewProfileBaseDir() string {
-	dir, _ := webviewProfileBase.Load().(string)
+func webviewProfileRootDir() string {
+	dir, _ := webviewProfileRoot.Load().(string)
 	return dir
 }

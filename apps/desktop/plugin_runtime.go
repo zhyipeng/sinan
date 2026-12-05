@@ -10,6 +10,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"sinan/internal/platform"
+	"sinan/internal/plugin/uihost"
 	"sinan/internal/plugin/uiview"
 	protocol "sinan/packages/plugin-protocol"
 )
@@ -134,7 +135,10 @@ func (h *HostService) openShortcutCommand(owner string) {
 	h.launcher.mu.Lock()
 	window := h.launcher.window
 	h.launcher.mu.Unlock()
-	ctx, cancel := context.WithTimeout(context.WithValue(context.Background(), application.WindowKey, window), 4*time.Second)
+	// Shortcut opens reach the same cold WebView2 path as search opens. Reusing
+	// the embedded load budget keeps a cold controller from being reported as a
+	// failed open just because the fixed 4s ceiling was too short.
+	ctx, cancel := context.WithTimeout(context.WithValue(context.Background(), application.WindowKey, window), uihost.EmbeddedLoadTimeout)
 	defer cancel()
 	if err := h.openEmbedded(ctx, id, "", command); err != nil {
 		window.DispatchWailsEvent(&application.CustomEvent{Name: "plugin-shortcut:error", Data: "插件快捷键打开失败，请从搜索重试", Sender: "kernel.shortcuts"})
