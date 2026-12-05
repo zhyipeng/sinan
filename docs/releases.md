@@ -95,3 +95,9 @@ GitHub 的 [runner 文档](https://docs.github.com/en/actions/reference/runners/
 本版为 Windows 插件视图预热 WebView2，增加主搜索框顶边距设置，调整插件中心安装反馈的位置，并让隐藏窗口任务复用已经经过的合成器等待时间。宿主继续构建 macOS、Windows、Linux 各两种架构。截图插件 0.3.0 独立发行，详见 [ADR 0086](adr/0086-windows-screenshot-overlay.md)。真实桌面交互仍待实机验收。
 
 [Sinan v0.5.0](https://github.com/zhyipeng/sinan/releases/tag/v0.5.0) 已公开。[六目标发行流水线](https://github.com/zhyipeng/sinan/actions/runs/44267198636) 通过，六份归档的 GitHub SHA-256 已与发布校验清单核对。Linux x64 依赖安装在首次尝试中停滞，重试单个目标后通过。配套 [截图 0.3.0](https://github.com/zhyipeng/sinan-official-plugins/releases/tag/tools.screenshot-v0.3.0) 已独立发行。
+
+## v0.7.1 已公开
+
+本版修复受限终端与开发实例中插件中心下载/迁移目录、隔离 WebView2 用户数据目录不可写的问题（[ADR 0092](adr/0092-plugin-center-writable-scratch-fallback.md)、[ADR 0093](adr/0093-webview2-profile-writable-fallback.md)），并改为每实例共享 WebView2 Environment 与浏览器进程、每视图独立 InPrivate Profile，预热控制器接管前预加载空白页并设置主题背景色，快捷键打开复用冷加载预算（[ADR 0091](adr/0091-windows-embedded-first-paint-and-shortcut-budget.md)、[ADR 0094](adr/0094-shared-webview2-browser-process.md)）。协议、插件清单与发布格式不变。
+
+[Sinan v0.7.1](https://github.com/zhyipeng/sinan/releases/tag/v0.7.1) 已公开，[六目标发行流水线](https://github.com/zhyipeng/sinan/actions/runs/47482885992) 通过；六个归档的 GitHub SHA-256 与 `SHA256SUMS.txt` 已核对一致。真实桌面的首屏耗时、白闪、焦点/输入法、多 DPI、系统剪贴板与插件中心交互仍未验收；macOS 仍为 ad-hoc 签名，Windows/Linux 仍为便携目录。
