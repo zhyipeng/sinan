@@ -85,6 +85,9 @@ func run() error {
 		}
 	}
 	defer manager.Close()
+	// A confined dev instance may not be able to write %LOCALAPPDATA% or %TEMP%.
+	// Keep per-view WebView2 profiles under the writable plugin root instead.
+	uihost.SetWebviewProfileBase(filepath.Join(manager.Root(), ".sinan-state", "webview2"))
 	migrationNotice := ""
 	if useBundledPlugins {
 		if err := installMissingBundledPlugins(manager); err != nil {

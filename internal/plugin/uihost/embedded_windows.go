@@ -67,6 +67,7 @@ type Embedded struct {
 	folder                                         string
 	creating                                       bool
 	pluginHost                                     uintptr
+	startupErr                                     error
 	script                                         string
 	status                                         int
 	shown, detached, callPending, heartbeatPending bool
@@ -140,14 +141,22 @@ func (h *webviewEnvironmentHandler) EnvironmentCompleted(code webviewloader.HRES
 	return 0
 }
 
-// createWebviewProfileFolder 为每个控制器创建唯一目录。用户缓存不可用时使用系统临时目录。
+// createWebviewProfileFolder 为每个控制器创建唯一目录。优先用户缓存，其次宿主
+// 指定的可写目录，最后回退系统临时目录。
 func createWebviewProfileFolder() (string, error) {
+	var roots []string
 	if base, err := os.UserCacheDir(); err == nil && base != "" {
-		root := filepath.Join(base, "Sinan", "webview2")
-		if err := os.MkdirAll(root, 0o700); err == nil {
-			if folder, err := os.MkdirTemp(root, "view-"); err == nil {
-				return folder, nil
-			}
+		roots = append(roots, filepath.Join(base, "Sinan", "webview2"))
+	}
+	if base := webviewProfileBaseDir(); base != "" {
+		roots = append(roots, base)
+	}
+	for _, root := range roots {
+		if os.MkdirAll(root, 0o700) != nil {
+			continue
+		}
+		if folder, err := os.MkdirTemp(root, "view-"); err == nil {
+			return folder, nil
 		}
 	}
 	return os.MkdirTemp("", "sinan-webview2-")
@@ -165,6 +174,9 @@ func startWebview(hwnd uintptr, invoke func(func())) *Embedded {
 	}
 	folder, err := createWebviewProfileFolder()
 	if err != nil {
+		// A confined host may be unable to write both the cache and temp
+		// directories; report that instead of blaming the runtime version.
+		e.startupErr = errors.New("无法创建隔离 WebView2 用户数据目录")
 		e.fail()
 		return e
 	}
@@ -620,7 +632,11 @@ func (e *Embedded) fail() {
 		return
 	}
 	if e.status == 0 {
-		e.ready <- errors.New("无法准备隔离 WebView2，请检查运行时版本")
+		err := e.startupErr
+		if err == nil {
+			err = errors.New("无法准备隔离 WebView2，请检查运行时版本")
+		}
+		e.ready <- err
 	}
 	e.status = -1
 	// Close synchronously before returning a resource failure, so an unset

@@ -395,7 +395,7 @@ Linux GTK3 现实现独立 ephemeral WebKitContext、独立用户脚本与命名
 
 ### Windows 同窗口隔离内容承载（2026-11-14）
 
-Windows amd64/arm64 现接入独立 WebView2 Environment、InPrivate Profile 和原生 Controller，保留可信页头及现有准备/提交/撤销/拆出路径。资源通过每次视图独立的虚拟 HTTPS 源映射到绑定快照，全部资源事件由宿主处理，不映射磁盘目录或启动 HTTP 服务；消息来源取自引擎顶层事件。仅兼容 SDK 窄桥，不注册 Wails Bridge、Host Object 或通用 CDP 接口。临时配置目录可写且可能残留，不将 InPrivate 描述为内存存储或 OS 沙箱。交叉编译、静态检查与无窗口边界测试已通过，Windows 原生 COM 测试仅编译，实际引擎、焦点和缩放仍待实机验收。见 [ADR 0055](adr/0055-webview2-isolated-plugin-content.md)。
+Windows amd64/arm64 现接入独立 WebView2 Environment、InPrivate Profile 和原生 Controller，保留可信页头及现有准备/提交/撤销/拆出路径。资源通过每次视图独立的虚拟 HTTPS 源映射到绑定快照，全部资源事件由宿主处理，不映射磁盘目录或启动 HTTP 服务；消息来源取自引擎顶层事件。仅兼容 SDK 窄桥，不注册 Wails Bridge、Host Object 或通用 CDP 接口。临时配置目录可写且可能残留（优先用户缓存，不可写时回退插件根目录下的 `.sinan-state/webview2`，见 [ADR 0093](adr/0093-webview2-profile-writable-fallback.md)），不将 InPrivate 描述为内存存储或 OS 沙箱。交叉编译、静态检查与无窗口边界测试已通过，Windows 原生 COM 测试仅编译，实际引擎、焦点和缩放仍待实机验收。见 [ADR 0055](adr/0055-webview2-isolated-plugin-content.md)。
 
 Windows 主窗口可接管一个预热的空 WebView2 Controller。每个控制器和随附的独立 Environment、InPrivate Profile 只绑定一次插件会话，并随会话回收。宿主先建立专用子 HWND，通过它管理内容区的层叠及显示。见 [ADR 0083](adr/0083-webview2-warm-controller.md)。
 
