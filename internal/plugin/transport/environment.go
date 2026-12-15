@@ -6,7 +6,14 @@ func processEnvironment(platform string, getenv func(string) string) []string {
 	case "darwin":
 		keys = append(keys, "PATH")
 	case "windows":
-		keys = append(keys, "SystemRoot", "WINDIR", "USERPROFILE", "PUBLIC", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "TEMP", "TMP", "PATH")
+		keys = append(keys,
+			"SystemRoot", "WINDIR", "SystemDrive", "ComSpec",
+			"USERPROFILE", "HOMEDRIVE", "HOMEPATH", "PUBLIC",
+			"APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "ALLUSERSPROFILE",
+			"ProgramFiles", "ProgramFiles(x86)", "ProgramW6432",
+			"CommonProgramFiles", "CommonProgramFiles(x86)", "CommonProgramW6432",
+			"TEMP", "TMP", "PATH",
+		)
 	case "linux":
 		keys = append(keys, "HOME", "PATH", "XDG_DATA_HOME", "XDG_DATA_DIRS", "XDG_CURRENT_DESKTOP", "DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
 	}

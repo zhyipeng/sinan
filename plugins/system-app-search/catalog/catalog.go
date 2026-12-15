@@ -135,188 +135,196 @@ func (c *Catalog) refresh(ctx context.Context, force bool) error {
 	seenTargets := map[string]bool{}
 	seenTitles := map[string]bool{}
 	desktopIDs := map[string]bool{}
-	for _, root := range c.roots {
-		if root == windowsAppsFolderRoot {
-			if c.platform != "windows" || c.extra == nil {
+	var walkErr error
+	withPlatformScanContext(func() {
+		for _, root := range c.roots {
+			if root == windowsAppsFolderRoot {
+				if c.platform != "windows" || c.extra == nil {
+					continue
+				}
+				for _, entry := range c.extra(ctx) {
+					if ctx.Err() != nil {
+						walkErr = ctx.Err()
+						return
+					}
+					if len(apps) >= 4096 || !validWindowsAppsFolderPath(entry.Path) || seen[entry.Path] {
+						continue
+					}
+					title := strings.TrimSpace(entry.Title)
+					if title == "" || len(title) > 256 || windowsUninstallEntry(title, entry.TargetPath) {
+						continue
+					}
+					if entry.TargetPath != "" {
+						if seenTargets[windowsDedupeKey("", entry.TargetPath, "")] {
+							continue
+						}
+					}
+					if seenTitles[strings.ToLower(title)] {
+						continue
+					}
+					subtitle := strings.TrimSpace(entry.Subtitle)
+					if subtitle == "" {
+						subtitle = windowsAppsFolderSubtitle
+					}
+					if len(subtitle) > 512 {
+						subtitle = windowsAppsFolderSubtitle
+					}
+					rawNames := make([]string, 0, 1+len(entry.Names))
+					rawNames = append(rawNames, title)
+					rawNames = append(rawNames, entry.Names...)
+					names := searchNames(rawNames...)
+					hash := sha256.Sum256([]byte(entry.Path))
+					stamp := "appsfolder:" + title + ":" + entry.Path
+					app := Application{
+						ID:           hex.EncodeToString(hash[:16]),
+						Path:         entry.Path,
+						Title:        title,
+						Subtitle:     subtitle,
+						names:        names,
+						indexedNames: buildIndexedNames(names),
+					}
+					apps = append(apps, app)
+					cache[entry.Path] = cachedApplication{app: app, stamp: stamp, at: time.Now()}
+					seen[entry.Path] = true
+					seenTitles[strings.ToLower(title)] = true
+					if entry.TargetPath != "" {
+						seenTargets[windowsDedupeKey("", entry.TargetPath, "")] = true
+					}
+				}
 				continue
 			}
-			for _, entry := range c.extra(ctx) {
+			root, err := filepath.Abs(root)
+			if err != nil {
+				continue
+			}
+			shallow := c.isShallowRoot(root)
+			walkRoot, err := filepath.EvalSymlinks(root)
+			if err != nil {
+				continue
+			}
+			err = filepath.WalkDir(walkRoot, func(path string, d fs.DirEntry, entryErr error) error {
+				// Follow an explicitly configured directory link while preserving
+				// its logical entry paths and stable result IDs.
+				relative, _ := filepath.Rel(walkRoot, path)
+				path = filepath.Join(root, relative)
 				if ctx.Err() != nil {
 					return ctx.Err()
 				}
-				if len(apps) >= 4096 || !validWindowsAppsFolderPath(entry.Path) || seen[entry.Path] {
-					continue
-				}
-				title := strings.TrimSpace(entry.Title)
-				if title == "" || len(title) > 256 || windowsUninstallEntry(title, entry.TargetPath) {
-					continue
-				}
-				if entry.TargetPath != "" {
-					if seenTargets[windowsDedupeKey("", entry.TargetPath, "")] {
-						continue
+				if entryErr != nil {
+					return nil
+				} // Absent or unreadable roots do not invalidate other roots.
+				if path != root && strings.HasPrefix(d.Name(), ".") {
+					if d.IsDir() {
+						return filepath.SkipDir
 					}
+					return nil
 				}
-				if seenTitles[strings.ToLower(title)] {
-					continue
-				}
-				subtitle := strings.TrimSpace(entry.Subtitle)
-				if subtitle == "" {
-					subtitle = windowsAppsFolderSubtitle
-				}
-				if len(subtitle) > 512 {
-					subtitle = windowsAppsFolderSubtitle
-				}
-				rawNames := make([]string, 0, 1+len(entry.Names))
-				rawNames = append(rawNames, title)
-				rawNames = append(rawNames, entry.Names...)
-				names := searchNames(rawNames...)
-				hash := sha256.Sum256([]byte(entry.Path))
-				stamp := "appsfolder:" + title + ":" + entry.Path
-				app := Application{
-					ID:           hex.EncodeToString(hash[:16]),
-					Path:         entry.Path,
-					Title:        title,
-					Subtitle:     subtitle,
-					names:        names,
-					indexedNames: buildIndexedNames(names),
-				}
-				apps = append(apps, app)
-				cache[entry.Path] = cachedApplication{app: app, stamp: stamp, at: time.Now()}
-				seen[entry.Path] = true
-				seenTitles[strings.ToLower(title)] = true
-				if entry.TargetPath != "" {
-					seenTargets[windowsDedupeKey("", entry.TargetPath, "")] = true
-				}
-			}
-			continue
-		}
-		root, err := filepath.Abs(root)
-		if err != nil {
-			continue
-		}
-		shallow := c.isShallowRoot(root)
-		walkRoot, err := filepath.EvalSymlinks(root)
-		if err != nil {
-			continue
-		}
-		err = filepath.WalkDir(walkRoot, func(path string, d fs.DirEntry, walkErr error) error {
-			// Follow an explicitly configured directory link while preserving
-			// its logical entry paths and stable result IDs.
-			relative, _ := filepath.Rel(walkRoot, path)
-			path = filepath.Join(root, relative)
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			if walkErr != nil {
-				return nil
-			} // Absent or unreadable roots do not invalidate other roots.
-			if path != root && strings.HasPrefix(d.Name(), ".") {
-				if d.IsDir() {
+				if d.IsDir() && c.platform == "windows" && windowsSkipDirectory(root, path, d.Name(), shallow) {
 					return filepath.SkipDir
 				}
-				return nil
-			}
-			if d.IsDir() && c.platform == "windows" && windowsSkipDirectory(root, path, d.Name(), shallow) {
-				return filepath.SkipDir
-			}
-			if applicationEntry(c.platform, path, d.IsDir()) {
-				// XDG roots are ordered: a hidden or invalid user entry masks the
-				// system entry with the same desktop-file ID.
-				if c.platform == "linux" {
-					id := strings.ReplaceAll(relative, string(filepath.Separator), "-")
-					if desktopIDs[id] {
-						return nil
-					}
-					desktopIDs[id] = true
-				}
-				// Resolve entry links, but never recurse into application bundles.
-				resolved, resolveErr := filepath.EvalSymlinks(path)
-				info, statErr := os.Stat(path)
-				if resolveErr == nil && statErr == nil && validApplicationType(c.platform, path, info) && !seen[resolved] && len(apps) < 4096 {
-					filename := strings.TrimSuffix(d.Name(), filepath.Ext(d.Name()))
-					dedupeKey := ""
-					targetPath := ""
-					if c.platform == "windows" {
-						if strings.EqualFold(filepath.Ext(path), ".lnk") {
-							var sinfo shortcutInfo
-							if c.inspect != nil {
-								sinfo = c.inspect(path)
-							}
-							if !windowsShortcutAllowed(sinfo.TargetPath, sinfo.Exists, sinfo.IsDir, shallow) {
-								return nil
-							}
-							targetPath = sinfo.TargetPath
-							if windowsUninstallEntry(filename, targetPath) {
-								return nil
-							}
-							dedupeKey = windowsDedupeKey(path, sinfo.TargetPath, sinfo.Arguments)
-						} else {
-							if windowsUninstallEntry(filename, path) {
-								return nil
-							}
-							dedupeKey = windowsDedupeKey(path, "", "")
-						}
-						if dedupeKey != "" && seenTargets[dedupeKey] {
-							seen[resolved] = true
+				if applicationEntry(c.platform, path, d.IsDir()) {
+					// XDG roots are ordered: a hidden or invalid user entry masks the
+					// system entry with the same desktop-file ID.
+					if c.platform == "linux" {
+						id := strings.ReplaceAll(relative, string(filepath.Separator), "-")
+						if desktopIDs[id] {
 							return nil
 						}
+						desktopIDs[id] = true
 					}
-					seen[resolved] = true
-					stamp := applicationStamp(path, resolved)
-					old, exists := previous[path]
-					if !force && exists && old.stamp == stamp && time.Since(old.at) < 5*time.Minute {
-						if c.platform == "windows" && windowsUninstallEntry(old.app.Title, targetPath) {
-							return nil
+					// Resolve entry links, but never recurse into application bundles.
+					resolved, resolveErr := filepath.EvalSymlinks(path)
+					info, statErr := os.Stat(path)
+					if resolveErr == nil && statErr == nil && validApplicationType(c.platform, path, info) && !seen[resolved] && len(apps) < 4096 {
+						filename := strings.TrimSuffix(d.Name(), filepath.Ext(d.Name()))
+						dedupeKey := ""
+						targetPath := ""
+						if c.platform == "windows" {
+							if strings.EqualFold(filepath.Ext(path), ".lnk") {
+								var sinfo shortcutInfo
+								if c.inspect != nil {
+									sinfo = c.inspect(path)
+								}
+								if !windowsShortcutAllowed(sinfo.TargetPath, sinfo.Exists, sinfo.IsDir, shallow) {
+									return nil
+								}
+								targetPath = sinfo.TargetPath
+								if windowsUninstallEntry(filename, targetPath) {
+									return nil
+								}
+								dedupeKey = windowsDedupeKey(path, sinfo.TargetPath, sinfo.Arguments)
+							} else {
+								if windowsUninstallEntry(filename, path) {
+									return nil
+								}
+								dedupeKey = windowsDedupeKey(path, "", "")
+							}
+							if dedupeKey != "" && seenTargets[dedupeKey] {
+								seen[resolved] = true
+								return nil
+							}
 						}
-						apps = append(apps, old.app)
-						old.dedupeKey = dedupeKey
-						cache[path] = old
 						seen[resolved] = true
-						seenTitles[strings.ToLower(old.app.Title)] = true
-						if dedupeKey != "" {
-							seenTargets[dedupeKey] = true
-						}
-					} else if meta, err := c.read(path); err == nil {
-						title := meta.DisplayName
-						if title == "" {
-							title = meta.Name
-						}
-						if title == "" {
-							title = filename
-						}
-						if c.platform == "windows" && windowsUninstallEntry(title, targetPath) {
-							return nil
-						}
-						if len(title) <= 256 && len(path) <= 512 {
-							hash := sha256.Sum256([]byte(path))
-							names := searchNames(title, meta.Name, filename)
-							app := Application{ID: hex.EncodeToString(hash[:16]), Path: path, Title: title, names: names, indexedNames: buildIndexedNames(names)}
-							apps = append(apps, app)
-							cache[path] = cachedApplication{app: app, stamp: stamp, dedupeKey: dedupeKey, at: time.Now()}
+						stamp := applicationStamp(path, resolved)
+						old, exists := previous[path]
+						if !force && exists && old.stamp == stamp && time.Since(old.at) < 5*time.Minute {
+							if c.platform == "windows" && windowsUninstallEntry(old.app.Title, targetPath) {
+								return nil
+							}
+							apps = append(apps, old.app)
+							old.dedupeKey = dedupeKey
+							cache[path] = old
 							seen[resolved] = true
-							seenTitles[strings.ToLower(title)] = true
+							seenTitles[strings.ToLower(old.app.Title)] = true
 							if dedupeKey != "" {
 								seenTargets[dedupeKey] = true
 							}
+						} else if meta, err := c.read(path); err == nil {
+							title := meta.DisplayName
+							if title == "" {
+								title = meta.Name
+							}
+							if title == "" {
+								title = filename
+							}
+							if c.platform == "windows" && windowsUninstallEntry(title, targetPath) {
+								return nil
+							}
+							if len(title) <= 256 && len(path) <= 512 {
+								hash := sha256.Sum256([]byte(path))
+								names := searchNames(title, meta.Name, filename)
+								app := Application{ID: hex.EncodeToString(hash[:16]), Path: path, Title: title, names: names, indexedNames: buildIndexedNames(names)}
+								apps = append(apps, app)
+								cache[path] = cachedApplication{app: app, stamp: stamp, dedupeKey: dedupeKey, at: time.Now()}
+								seen[resolved] = true
+								seenTitles[strings.ToLower(title)] = true
+								if dedupeKey != "" {
+									seenTargets[dedupeKey] = true
+								}
+							}
 						}
 					}
+					if d.IsDir() {
+						return filepath.SkipDir
+					}
+					return nil
 				}
 				if d.IsDir() {
-					return filepath.SkipDir
+					relative, _ := filepath.Rel(root, path)
+					if strings.Count(relative, string(filepath.Separator)) >= 4 {
+						return filepath.SkipDir
+					}
 				}
 				return nil
+			})
+			if err != nil {
+				walkErr = err
+				return
 			}
-			if d.IsDir() {
-				relative, _ := filepath.Rel(root, path)
-				if strings.Count(relative, string(filepath.Separator)) >= 4 {
-					return filepath.SkipDir
-				}
-			}
-			return nil
-		})
-		if err != nil {
-			return err
 		}
+	})
+	if walkErr != nil {
+		return walkErr
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -338,10 +346,28 @@ func (c *Catalog) refresh(ctx context.Context, force bool) error {
 	return nil
 }
 
-// Refreshing a usable snapshot is independent of a short-lived search request.
-func (c *Catalog) refreshInBackgroundLocked() {
-	if c.refreshing != nil || time.Since(c.checked) < time.Minute {
+// WarmUp schedules an asynchronous index scan when no fresh snapshot is loaded,
+// preventing cold discovery from being aborted by a short-lived search query.
+func (c *Catalog) WarmUp() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.indexed {
+		c.startBackgroundRefreshLocked(false)
 		return
+	}
+	if time.Since(c.refreshed) > time.Minute {
+		c.refreshInBackgroundLocked()
+	}
+}
+
+// startBackgroundRefreshLocked ensures a single detached refresh is in flight
+// and returns a channel closed when that refresh finishes. Callers hold c.mu.
+func (c *Catalog) startBackgroundRefreshLocked(throttle bool) chan struct{} {
+	if c.refreshing != nil {
+		return c.refreshing
+	}
+	if throttle && time.Since(c.checked) < time.Minute {
+		return nil
 	}
 	done := make(chan struct{})
 	c.refreshing, c.checked = done, time.Now()
@@ -354,6 +380,36 @@ func (c *Catalog) refreshInBackgroundLocked() {
 		close(done)
 		c.mu.Unlock()
 	}()
+	return done
+}
+
+// Refreshing a usable snapshot is independent of a short-lived search request.
+func (c *Catalog) refreshInBackgroundLocked() {
+	c.startBackgroundRefreshLocked(true)
+}
+
+// ensureIndexed waits for a shared detached initial scan instead of tying cold
+// discovery to an ephemeral per-keystroke context.
+func (c *Catalog) ensureIndexed(ctx context.Context) error {
+	c.mu.Lock()
+	if c.indexed {
+		c.mu.Unlock()
+		return nil
+	}
+	waitCh := c.startBackgroundRefreshLocked(false)
+	c.mu.Unlock()
+	select {
+	case <-waitCh:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	c.mu.Lock()
+	indexed := c.indexed
+	c.mu.Unlock()
+	if !indexed {
+		return errors.New("application index unavailable")
+	}
+	return nil
 }
 
 func buildIndexedNames(names []string) []indexedName {
@@ -405,13 +461,8 @@ func (c *Catalog) Search(ctx context.Context, p protocol.SearchParams) (protocol
 	if ctx.Err() != nil {
 		return protocol.SearchResult{}, ctx.Err()
 	}
-	c.mu.Lock()
-	indexed := c.indexed
-	c.mu.Unlock()
-	if !indexed {
-		if err := c.refresh(ctx, false); err != nil {
-			return protocol.SearchResult{}, err
-		}
+	if err := c.ensureIndexed(ctx); err != nil {
+		return protocol.SearchResult{}, err
 	}
 	c.mu.Lock()
 	if time.Since(c.refreshed) > time.Minute {
@@ -546,13 +597,8 @@ func (c *Catalog) Execute(ctx context.Context, p protocol.CommandParams) (protoc
 	if p.CommandID != "launch" {
 		return protocol.CommandResult{}, errors.New("unknown command")
 	}
-	c.mu.Lock()
-	indexed := c.indexed
-	c.mu.Unlock()
-	if !indexed {
-		if err := c.refresh(ctx, false); err != nil {
-			return protocol.CommandResult{}, err
-		}
+	if err := c.ensureIndexed(ctx); err != nil {
+		return protocol.CommandResult{}, err
 	}
 	c.mu.Lock()
 	path := ""

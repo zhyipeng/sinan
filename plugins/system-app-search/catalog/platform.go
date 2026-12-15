@@ -221,6 +221,15 @@ func windowsShortcutAllowed(targetPath string, targetExists, targetIsDir, deskto
 	return true
 }
 
+func hasWindowsEnvVar(value string) bool {
+	start := strings.IndexByte(value, '%')
+	if start < 0 {
+		return false
+	}
+	end := strings.IndexByte(value[start+1:], '%')
+	return end > 0
+}
+
 func windowsDedupeKey(path, targetPath, args string) string {
 	if targetPath != "" {
 		return "target:" + normalizeWindowsPath(targetPath) + "\x00" + strings.ToLower(strings.TrimSpace(args))

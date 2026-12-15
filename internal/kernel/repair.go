@@ -138,10 +138,10 @@ func (m *Manager) RepairSystemPlugin(source, expected, installed string) (Plugin
 		}
 		return PluginInfo{}, errors.New("修复失败，已恢复原文件")
 	}
-	if err = os.Rename(dest, filepath.Join(work, "previous")); err != nil {
+	if err = renamePath(dest, filepath.Join(work, "previous")); err != nil {
 		return rollback()
 	}
-	if err = os.Rename(stage, dest); err != nil {
+	if err = renamePath(stage, dest); err != nil {
 		return rollback()
 	}
 	if err = m.setNativeApproval(mf.ID, false); err != nil {

@@ -134,7 +134,7 @@ func (m *Manager) applyPackage(source string, trustNative bool, expected string,
 	old.mu.Unlock()
 	old.stop(true)
 	backup := filepath.Join(work, "previous")
-	if err = os.Rename(old.dir, backup); err != nil {
+	if err = renamePath(old.dir, backup); err != nil {
 		// The files never moved; restore the registry using a fresh instance token.
 		replacement := m.packageInstance(old.manifest, old.fingerprint, old.dir)
 		m.publishReplacement(replacement)
@@ -162,7 +162,7 @@ func (m *Manager) applyPackage(source string, trustNative bool, expected string,
 		}
 		return PluginInfo{}, errors.New("升级失败，已恢复旧版本")
 	}
-	if err = os.Rename(stage, old.dir); err != nil {
+	if err = renamePath(stage, old.dir); err != nil {
 		return rollback()
 	}
 	if err = m.setNativeApproval(mf.ID, copied.Runtime.Kind == "process"); err != nil {
@@ -201,7 +201,7 @@ func (m *Manager) activateCandidate(p *plugin) error {
 	if p.disabled || p.manifest.Runtime.Kind != "process" || p.development && !p.nativeTrusted {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if _, err := p.ensureProcess(ctx, m.root); err != nil {
 		return err
@@ -309,13 +309,13 @@ func (m *Manager) restoreUpgrade(work string, journal upgradeJournal) error {
 			if err = os.Remove(failed); err != nil {
 				return err
 			}
-			if err = os.Rename(dest, failed); err != nil {
+			if err = renamePath(dest, failed); err != nil {
 				return err
 			}
 		} else if !os.IsNotExist(err) {
 			return err
 		}
-		if err = os.Rename(backup, dest); err != nil {
+		if err = renamePath(backup, dest); err != nil {
 			return err
 		}
 	} else if !os.IsNotExist(err) {

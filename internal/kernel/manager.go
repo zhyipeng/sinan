@@ -376,11 +376,11 @@ func (m *Manager) installLocked(source string, trustNative bool, expected string
 		}
 	}
 	oldApproval := m.nativeApproved(mf.ID)
-	if err := os.Rename(temp, dest); err != nil {
+	if err := renamePath(temp, dest); err != nil {
 		return PluginInfo{}, errors.New("无法完成插件安装")
 	}
 	if err := m.setNativeApproval(mf.ID, copied.Runtime.Kind == "process"); err != nil {
-		_ = os.Rename(dest, temp)
+		_ = renamePath(dest, temp)
 		_ = m.setNativeApproval(mf.ID, oldApproval)
 		return PluginInfo{}, errors.New("无法保存插件信任记录，安装未完成")
 	}

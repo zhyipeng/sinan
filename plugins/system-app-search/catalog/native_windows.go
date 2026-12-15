@@ -106,6 +106,10 @@ func withWindowsSTA(fn func()) {
 	fn()
 }
 
+func withPlatformScanContext(fn func()) {
+	withWindowsSTA(fn)
+}
+
 func platformDefaultRoots(getenv func(string) string, homeDir func() (string, error)) []string {
 	var candidates []string
 	// Known Folders honor domain folder redirection and OneDrive desktop moves.
@@ -215,8 +219,11 @@ func inspectApplicationEntry(path string) shortcutInfo {
 			var rawBuf [1024]uint16
 			hr, _, _ = syscall.SyscallN(linkVtbl.GetPath, uintptr(unsafe.Pointer(link)), uintptr(unsafe.Pointer(&rawBuf[0])), uintptr(len(rawBuf)), 0, slgpRawPath)
 			if hr == 0 {
-				target = strings.TrimSpace(expandWindowsEnv(windows.UTF16ToString(rawBuf[:])))
+				target = strings.TrimSpace(windows.UTF16ToString(rawBuf[:]))
 			}
+		}
+		if target != "" {
+			target = strings.TrimSpace(expandWindowsEnv(target))
 		}
 
 		var argsBuf [1024]uint16
@@ -232,6 +239,10 @@ func inspectApplicationEntry(path string) shortcutInfo {
 			if info, statErr := os.Stat(target); statErr == nil {
 				result.Exists = true
 				result.IsDir = info.IsDir()
+			} else if errors.Is(statErr, os.ErrPermission) || hasWindowsEnvVar(target) {
+				// Preserve shortcuts behind restricted ACLs (e.g. WindowsApps) or
+				// user-defined %VAR% paths outside the plugin environment allowlist.
+				result.Exists = true
 			}
 		}
 	})

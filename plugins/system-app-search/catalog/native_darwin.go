@@ -69,6 +69,8 @@ import (
 	"unsafe"
 )
 
+func withPlatformScanContext(fn func()) { fn() }
+
 func platformDefaultRoots(getenv func(string) string, homeDir func() (string, error)) []string {
 	return defaultRoots(runtime.GOOS, getenv, homeDir)
 }

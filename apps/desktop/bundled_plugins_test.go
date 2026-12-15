@@ -1,15 +1,18 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"sinan/internal/kernel"
 )
@@ -58,7 +61,7 @@ func managerManifest(version, title string) []byte {
 }
 
 func appSearchManifest(version, entry string) []byte {
-	return []byte(fmt.Sprintf(`{"id":"system.app-search","name":"应用检索","version":%q,"apiVersion":"1","icon":"icon.svg","runtime":{"kind":"process","entry":%q},"contributes":{"commands":[{"id":"launch","title":"打开应用","execution":"direct","searchOnly":true},{"id":"refresh","title":"刷新应用索引","execution":"direct"}],"searchProviders":[{"id":"applications","minLength":1}],"settings":[{"id":"directories","title":"额外应用目录","type":"directory-list"}]},"permissions":["applications.read","applications.launch"],"activationEvents":["onSearch","onCommand:launch","onCommand:refresh"]}`, version, entry))
+	return []byte(fmt.Sprintf(`{"id":"system.app-search","name":"应用检索","version":%q,"apiVersion":"1","icon":"icon.svg","runtime":{"kind":"process","entry":%q},"contributes":{"commands":[{"id":"launch","title":"打开应用","execution":"direct","searchOnly":true},{"id":"refresh","title":"刷新应用索引","execution":"direct"}],"searchProviders":[{"id":"applications","minLength":1}],"settings":[{"id":"directories","title":"额外应用目录","type":"directory-list"}]},"permissions":["applications.read","applications.launch"],"activationEvents":["onStartup","onSearch","onCommand:launch","onCommand:refresh"]}`, version, entry))
 }
 
 func pluginByID(t *testing.T, manager *kernel.Manager, id string) kernel.PluginInfo {
@@ -445,5 +448,14 @@ func TestBundledShippedSnapshot(t *testing.T) {
 	}
 	if err := syncBundledPlugins(manager); err != nil {
 		t.Fatalf("second sync failed: %v", err)
+	}
+	appSearch := pluginByID(t, manager, "system.app-search")
+	if !slices.Contains(appSearch.ActivationEvents, "onStartup") {
+		t.Fatalf("shipped system.app-search missing onStartup activation: %+v", appSearch.ActivationEvents)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := manager.ActivateStartup(ctx, "system.app-search"); err != nil {
+		t.Fatalf("shipped system.app-search startup activation failed: %v", err)
 	}
 }

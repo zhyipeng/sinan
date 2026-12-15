@@ -13,6 +13,7 @@ func main() {
 	if sdk.ServeWithHandlers(os.Stdin, os.Stdout, "system.app-search", sdk.Handlers{
 		Initialize: func(p protocol.InitializeParams) error {
 			index = catalog.NewWithCache(append(catalog.DefaultRoots(), p.Settings["directories"]...), p.CacheDir)
+			index.WarmUp()
 			return nil
 		},
 		Search: func(ctx context.Context, p protocol.SearchParams) (protocol.SearchResult, error) {

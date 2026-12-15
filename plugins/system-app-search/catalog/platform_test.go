@@ -8,7 +8,9 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	protocol "sinan/packages/plugin-protocol"
 )
@@ -340,5 +342,130 @@ func TestPlatformWindowsDiscoveryFilteringAndAppsFolder(t *testing.T) {
 		At:    c.cache[settingsPath].at,
 	}, []string{startMenu}) {
 		t.Fatal("accepted shell:AppsFolder cache entry without AppsFolder root")
+	}
+
+	for _, tc := range []struct {
+		input string
+		want  bool
+	}{
+		{`%ProgramFiles%\App\app.exe`, true},
+		{`%CUSTOM_ROOT%\tool.exe`, true},
+		{`C:\Apps\app.exe`, false},
+		{`C:\100%\app.exe`, false},
+		{`%%`, false},
+	} {
+		if got := hasWindowsEnvVar(tc.input); got != tc.want {
+			t.Fatalf("hasWindowsEnvVar(%q) = %v, want %v", tc.input, got, tc.want)
+		}
+	}
+}
+
+func TestPlatformColdSearchCancellationAndWarmUp(t *testing.T) {
+	root, targetDir, cacheDir := t.TempDir(), t.TempDir(), t.TempDir()
+	target := filepath.Join(targetDir, "Code.exe")
+	shortcut := filepath.Join(root, "Visual Studio Code.lnk")
+	for _, path := range []string{target, shortcut} {
+		if err := os.WriteFile(path, []byte("fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	newFixture := func() *Catalog {
+		c := NewWithCache([]string{root}, cacheDir)
+		c.platform = "windows"
+		c.shallowRoots = nil
+		c.extra = nil
+		c.inspect = func(string) shortcutInfo { return shortcutInfo{TargetPath: target, Exists: true} }
+		c.read = func(path string) (metadata, error) {
+			name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+			return metadata{DisplayName: name, Name: name}, nil
+		}
+		return c
+	}
+
+	c := newFixture()
+	entered, release := make(chan struct{}), make(chan struct{})
+	var enterOnce, releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(func() { unblock(); waitForRefresh(t, c) })
+	var mu sync.Mutex
+	reads := map[string]int{}
+	baseRead := c.read
+	c.read = func(path string) (metadata, error) {
+		mu.Lock()
+		reads[path]++
+		mu.Unlock()
+		enterOnce.Do(func() { close(entered) })
+		<-release
+		return baseRead(path)
+	}
+
+	ctx1, cancel1 := context.WithCancel(context.Background())
+	firstErr := make(chan error, 1)
+	go func() {
+		_, err := c.Search(ctx1, protocol.SearchParams{ProviderID: "applications", Query: "v", Limit: 20})
+		firstErr <- err
+	}()
+	select {
+	case <-entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("cold scan did not start")
+	}
+	// Simulating next keystroke or 2s provider timeout must return promptly
+	// without aborting the shared cold scan.
+	cancel1()
+	select {
+	case err := <-firstErr:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("first cancelled cold search err = %v, want context.Canceled", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("cancelled cold search did not return promptly")
+	}
+
+	secondResult := make(chan protocol.SearchResult, 1)
+	secondErr := make(chan error, 1)
+	go func() {
+		res, err := c.Search(context.Background(), protocol.SearchParams{ProviderID: "applications", Query: "vsc", Limit: 20})
+		secondResult <- res
+		secondErr <- err
+	}()
+	time.Sleep(20 * time.Millisecond)
+	unblock()
+	select {
+	case err := <-secondErr:
+		res := <-secondResult
+		if err != nil || len(res.Items) != 1 || res.Items[0].Title != "Visual Studio Code" {
+			t.Fatalf("second cold search failed: err=%v res=%+v", err, res)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("second cold search did not complete")
+	}
+	waitForRefresh(t, c)
+	mu.Lock()
+	for path, count := range reads {
+		if count != 1 {
+			mu.Unlock()
+			t.Fatalf("cold scan restarted for %s: count=%d", path, count)
+		}
+	}
+	mu.Unlock()
+	if _, err := os.Stat(c.diskPath); err != nil {
+		t.Fatalf("cold scan did not persist snapshot after earlier cancellation: %v", err)
+	}
+
+	// Verify WarmUp pre-builds a fresh cold index without a disk cache.
+	warm := newFixture()
+	warm.diskPath = filepath.Join(t.TempDir(), "applications-v1.json")
+	warm.WarmUp()
+	waitForRefresh(t, warm)
+	warm.mu.Lock()
+	indexed := warm.indexed
+	warm.mu.Unlock()
+	if !indexed {
+		t.Fatal("WarmUp did not populate cold index")
+	}
+	res, err := warm.Search(context.Background(), protocol.SearchParams{ProviderID: "applications", Query: "vsc", Limit: 20})
+	if err != nil || len(res.Items) != 1 {
+		t.Fatalf("search after WarmUp failed: err=%v res=%+v", err, res)
 	}
 }

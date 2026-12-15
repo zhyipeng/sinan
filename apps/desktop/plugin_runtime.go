@@ -42,7 +42,7 @@ func (h *HostService) startPluginRuntimeWithDispatch(registry shortcutRegistry, 
 					continue
 				}
 				if slices.Contains(p.ActivationEvents, "onStartup") && !time.Now().Before(retry[p.ID]) {
-					deadline, stop := context.WithTimeout(ctx, 2*time.Second)
+					deadline, stop := context.WithTimeout(ctx, 5*time.Second)
 					err := h.manager.ActivateStartup(deadline, p.ID)
 					stop()
 					if err != nil {
